@@ -1,4 +1,8 @@
 import { applyBadge } from '@/features/extension-toggle/badge'
+import {
+  LIVE_EXPIRY_ALARM,
+  scheduleLiveExpiry,
+} from '@/features/extension-toggle/live-expiry'
 import { RETENTION_ALARM, runRetention } from '@/features/retention/retention'
 import {
   STORAGE_KEYS,
@@ -10,6 +14,7 @@ import {
 async function syncBadge() {
   const [settings, live] = await Promise.all([getSettings(), getLiveStatus()])
   await applyBadge(settings.enabled, live)
+  if (live) await scheduleLiveExpiry(live)
 }
 
 function scheduleRetention() {
@@ -19,6 +24,7 @@ function scheduleRetention() {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RETENTION_ALARM) void runRetention(Date.now())
+  if (alarm.name === LIVE_EXPIRY_ALARM) void syncBadge()
 })
 
 chrome.runtime.onInstalled.addListener(() => {

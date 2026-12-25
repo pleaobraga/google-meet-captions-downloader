@@ -56,3 +56,66 @@ export const MEET_CAPTIONS_SILENT_EN = `
 export const MEET_CAPTIONS_UNREADABLE_EN = `
 <div data-meeting-title="Daily do time">Daily do time</div>
 <button aria-label="Leave call"></button>`
+
+const JUMP_BUTTON = `
+<button aria-label="Jump to most recent captions"><i>arrow_downward</i><span>Jump to bottom</span></button>`
+
+/** Legendas ligadas, sem nenhuma fala: a região só tem o botão de ir para o fim. */
+export const CAPTIONS_REGION_EMPTY = `
+<div role="region" aria-label="Captions"><div></div><div>${JUMP_BUTTON}</div></div>`
+
+type PanelState = {
+  /** Legendas ligadas (`aria-pressed`). */
+  on: boolean
+  /** Painel "Captions and translation" aberto (`aria-expanded`). */
+  open: boolean
+  region?: string
+}
+
+/**
+ * Meet de dezembro de 2026: o botão de ligar as legendas fica num painel que só
+ * existe na página enquanto está aberto.
+ */
+export function meetWithPanel({ on, open, region }: PanelState): string {
+  const toggle = on ? 'Turn off live captions' : 'Turn on captions'
+  return `
+<div data-meeting-title="Daily do time">Daily do time</div>
+${open ? `<div id="panel"><button aria-label="${toggle}"></button></div>` : ''}
+<div id="bar">
+  <div><button aria-label="Turn on microphone"></button></div>
+  <div><button aria-label="Captions and translation" aria-pressed="${on}" aria-expanded="${open}"></button></div>
+  <div><button aria-label="Leave call"></button></div>
+</div>
+${on ? (region ?? CAPTIONS_REGION_EMPTY) : ''}`
+}
+
+/** Coloca na página um Meet que responde aos cliques no painel de legendas. */
+export function renderLiveMeet(doc: Document, initial: PanelState) {
+  const state = { ...initial }
+  const clicks = { panel: 0, toggle: 0 }
+  const render = () => {
+    doc.body.innerHTML = meetWithPanel(state)
+    doc
+      .querySelector('[aria-label="Captions and translation"]')!
+      .addEventListener('click', () => {
+        clicks.panel++
+        state.open = !state.open
+        render()
+      })
+    doc.querySelector('#panel button')?.addEventListener('click', () => {
+      clicks.toggle++
+      state.on = !state.on
+      render()
+    })
+  }
+  render()
+  return {
+    clicks,
+    state,
+    /** O atalho C do Meet: muda as legendas sem abrir o painel. */
+    pressC: () => {
+      state.on = !state.on
+      render()
+    },
+  }
+}

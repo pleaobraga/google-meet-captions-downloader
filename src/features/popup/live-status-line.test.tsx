@@ -34,6 +34,13 @@ describe('LiveStatusLine', () => {
     ).toBeInTheDocument()
   })
 
+  test('de volta a uma reunião já salva, ainda sem falas', () => {
+    render(<LiveStatusLine live={{ ...base, state: 'waiting' }} now={since} />)
+    expect(
+      screen.getByText('Na reunião abc-defg-hij · aguardando legendas')
+    ).toBeInTheDocument()
+  })
+
   test('legendas desligadas', () => {
     render(
       <LiveStatusLine live={{ ...base, state: 'captions-off' }} now={since} />

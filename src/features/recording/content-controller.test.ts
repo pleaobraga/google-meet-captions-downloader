@@ -15,11 +15,15 @@ import {
   MEET_CAPTIONS_UNREADABLE_EN,
   MEET_IN_CALL_EN,
   MEET_LANDING,
+  meetWithPanel,
+  renderLiveMeet,
 } from './__fixtures__/meet-dom'
+import { createFakeLock } from './__fixtures__/fake-lock'
 import { startContentController } from './content-controller'
 
 let n = 0
 let controller: ReturnType<typeof startContentController> | null = null
+let acquireLock = createFakeLock()
 
 function start(
   extra: Partial<Parameters<typeof startContentController>[0]> = {}
@@ -30,6 +34,8 @@ function start(
     now: () => Date.now(),
     createId: () => `u${++n}`,
     tabToken: 'tab-1',
+    acquireLock,
+    isExtensionAlive: () => true,
     ...extra,
   })
   return controller.ready
@@ -42,6 +48,7 @@ function goTo(path: string) {
 describe('content controller', () => {
   beforeEach(() => {
     n = 0
+    acquireLock = createFakeLock()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-14T10:00:00-03:00'))
     document.body.innerHTML = ''
@@ -348,7 +355,7 @@ describe('content controller', () => {
     })
   })
 
-  test('status deixado por uma página anterior não bloqueia a gravação para sempre', async () => {
+  test('status deixado por uma página anterior não atrasa a gravação', async () => {
     await setLiveStatus({
       meetingId: null,
       code: 'abc-defg-hij',
@@ -363,11 +370,90 @@ describe('content controller', () => {
     document.body.innerHTML = MEET_IN_CALL_EN
     await start()
     await vi.advanceTimersByTimeAsync(1_500)
-    expect(await listMeetings()).toEqual([])
-
-    // A página anterior não manda mais heartbeat: depois de 45 s o status vence.
-    await vi.advanceTimersByTimeAsync(46_000)
     expect((await listMeetings())[0]?.utteranceCount).toBe(2)
     expect((await getLiveStatus())?.tabToken).toBe('tab-1')
+  })
+
+  test('assume a gravação quando a outra aba solta a reunião', async () => {
+    const release = await acquireLock('abc-defg-hij')
+    goTo('/abc-defg-hij')
+    document.body.innerHTML = MEET_IN_CALL_EN
+    await start()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(await listMeetings()).toEqual([])
+    release!()
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(await listMeetings()).toHaveLength(1)
+  })
+
+  test('fechar a página apaga o status sem esperar o salvamento', async () => {
+    goTo('/abc-defg-hij')
+    document.body.innerHTML = MEET_IN_CALL_EN
+    await start()
+    await vi.advanceTimersByTimeAsync(1_500)
+    const remove = vi.spyOn(chrome.storage.local, 'remove')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(remove).toHaveBeenCalledWith('live')
+  })
+
+  test('extensão recarregada: solta a reunião e tira o botão', async () => {
+    let alive = true
+    goTo('/abc-defg-hij')
+    document.body.innerHTML = MEET_IN_CALL_EN
+    await start({ isExtensionAlive: () => alive })
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(await acquireLock('abc-defg-hij')).toBeNull()
+    alive = false
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(document.getElementById('meet-captions-floating-button')).toBeNull()
+    expect(await acquireLock('abc-defg-hij')).not.toBeNull()
+  })
+
+  describe('Meet com o painel de legendas', () => {
+    beforeEach(() => goTo('/abc-defg-hij'))
+
+    test('liga as legendas ao entrar e deixa o painel fechado', async () => {
+      const meet = renderLiveMeet(document, { on: false, open: false })
+      await start()
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(meet.state).toMatchObject({ on: true, open: false })
+    })
+
+    test('legendas ligadas sem ninguém falando: aguarda, sem erro', async () => {
+      document.body.innerHTML = meetWithPanel({ on: true, open: false })
+      await start()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect((await getLiveStatus())?.state).toBe('waiting')
+      expect(controller!.store.getSnapshot().status).toBe('waiting')
+    })
+
+    test('texto que não dá para ler ainda é avisado como erro', async () => {
+      document.body.innerHTML = meetWithPanel({
+        on: true,
+        open: false,
+        region:
+          '<div role="region" aria-label="Captions"><p>texto solto</p></div>',
+      })
+      await start()
+      await vi.advanceTimersByTimeAsync(25_000)
+      expect((await getLiveStatus())?.state).toBe('captions-unavailable')
+    })
+
+    test('desligar com a tecla C: mostra desligadas e não religa ao recarregar', async () => {
+      const meet = renderLiveMeet(document, { on: false, open: false })
+      await start()
+      await vi.advanceTimersByTimeAsync(3_000)
+      meet.pressC()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(meet.state.on).toBe(false)
+      expect((await getLiveStatus())?.state).toBe('captions-off')
+      await controller?.dispose()
+
+      const reloaded = renderLiveMeet(document, { on: false, open: false })
+      await start()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(reloaded.clicks).toEqual({ panel: 0, toggle: 0 })
+      expect((await getLiveStatus())?.state).toBe('captions-off')
+    })
   })
 })

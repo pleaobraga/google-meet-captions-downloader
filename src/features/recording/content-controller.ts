@@ -7,21 +7,18 @@ import {
   onStorageKeysChange,
   setLiveStatus,
 } from '@/shared/storage'
-import {
-  DEFAULT_SETTINGS,
-  type CaptionsState,
-  type Settings,
-} from '@/shared/types'
+import { DEFAULT_SETTINGS, type Settings } from '@/shared/types'
 import { CaptionsAutostart } from './captions-autostart'
 import { parseMeetingCode } from './meeting-identity'
 import {
   findCaptionsRegion,
-  findTurnOnCaptionsButton,
   getMeetingTitle,
-  isCaptionsOn,
+  hasCaptionText,
   isInCall,
   readCaptionBlocks,
+  readCaptionsState,
 } from './meet-dom'
+import type { AcquireMeetingLock } from './meeting-lock'
 import {
   createCaptionsStore,
   type CaptionsStore,
@@ -47,6 +44,9 @@ export type ControllerDeps = {
   now: () => number
   createId: () => string
   tabToken: string
+  acquireLock: AcquireMeetingLock
+  /** Fica falso quando a extensão é recarregada com o Meet aberto. */
+  isExtensionAlive: () => boolean
   openFloatingWindow?: (options: {
     win: Window
     store: CaptionsStore
@@ -67,6 +67,7 @@ export function startContentController(deps: ControllerDeps): {
     now: deps.now,
     createId: deps.createId,
     tabToken: deps.tabToken,
+    acquireLock: deps.acquireLock,
     diagnosticsEnabled: () => settings.diagnostics,
     userAgent: deps.win.navigator.userAgent,
     language: deps.win.navigator.language,
@@ -185,11 +186,10 @@ export function startContentController(deps: ControllerDeps): {
     }
     await clearStopped()
 
-    if (recorder.blocked) await recorder.refreshBlocked()
     if (recorder.active && (!inCall || recorder.code !== code)) {
       await recorder.leave()
     }
-    if (!recorder.active && inCall && code) {
+    if ((!recorder.active || recorder.blocked) && inCall && code) {
       autostart.reset()
       await recorder.join(code, getMeetingTitle(deps.doc))
       // Eu já desliguei as legendas nesta reunião: não religa ao recarregar (R3.3).
@@ -199,11 +199,7 @@ export function startContentController(deps: ControllerDeps): {
 
     autostart.tick(deps.doc)
     const region = findCaptionsRegion(deps.doc)
-    const captionsState: CaptionsState = findTurnOnCaptionsButton(deps.doc)
-      ? 'off'
-      : isCaptionsOn(deps.doc)
-        ? 'on'
-        : 'unknown'
+    const captionsState = readCaptionsState(deps.doc)
     // Legendas ligadas sem região: ninguém está falando e o Meet tirou a região da página.
     let blocks = region
       ? readCaptionBlocks(region)
@@ -211,14 +207,7 @@ export function startContentController(deps: ControllerDeps): {
         ? []
         : null
     // Região com texto mas nenhum bloco reconhecido: a leitura falhou (o Meet mudou a página).
-    if (
-      region &&
-      blocks &&
-      blocks.length === 0 &&
-      (region.textContent ?? '').trim()
-    ) {
-      blocks = null
-    }
+    if (region && blocks?.length === 0 && hasCaptionText(region)) blocks = null
     recorder.observe(blocks, captionsState, region)
     ensureFloatingButton(deps.doc, onFloatingButtonClick)
     // O Meet pode recriar a região de legendas: esconde de novo a cada ciclo.
@@ -242,7 +231,22 @@ export function startContentController(deps: ControllerDeps): {
     characterData: true,
   })
 
-  const poll = setInterval(() => void run(), POLL_MS)
+  const poll = setInterval(() => {
+    if (deps.isExtensionAlive()) void run()
+    else abandon()
+  }, POLL_MS)
+
+  // A extensão foi recarregada: este script não consegue mais salvar. Solta a
+  // reunião, para outra aba poder gravar, e tira o botão que não funciona mais.
+  function abandon() {
+    disposed = true
+    observer.disconnect()
+    if (debounceTimer) clearTimeout(debounceTimer)
+    clearInterval(poll)
+    recorder.abandon()
+    closeFloating()
+  }
+
   const unsubscribeSettings = onSettingsChange((next) => {
     settings = next
     void run()
@@ -254,6 +258,10 @@ export function startContentController(deps: ControllerDeps): {
     void refreshStops().then(run)
   })
   const onPageHide = () => {
+    // Pede para apagar o status já, sem esperar nada: depois do pagehide o
+    // Chrome pode encerrar a página antes de o `leave` terminar.
+    const publishing = recorder.active && !recorder.blocked
+    if (publishing || lastStoppedPublishAt !== 0) void clearLiveStatus()
     void recorder.leave()
   }
   deps.win.addEventListener('pagehide', onPageHide)

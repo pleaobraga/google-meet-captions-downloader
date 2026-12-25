@@ -1,18 +1,23 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
+  CAPTIONS_REGION_EMPTY,
+  CAPTIONS_REGION_EN,
   CAPTIONS_REGION_SEPARATE_AVATAR,
   MEET_CAPTIONS_OFF_EN,
   MEET_IN_CALL_EN,
   MEET_IN_CALL_PT,
+  MEET_CAPTIONS_UNREADABLE_EN,
   MEET_LANDING,
+  meetWithPanel,
 } from './__fixtures__/meet-dom'
 import {
   findCaptionsRegion,
   findTurnOnCaptionsButton,
   getMeetingTitle,
-  isCaptionsOn,
+  hasCaptionText,
   isInCall,
   readCaptionBlocks,
+  readCaptionsState,
 } from './meet-dom'
 
 function render(html: string) {
@@ -69,10 +74,41 @@ describe('meet-dom', () => {
   test('acha o botão de ligar legendas e o estado das legendas', () => {
     render(MEET_CAPTIONS_OFF_EN)
     expect(findTurnOnCaptionsButton(document)).not.toBeNull()
-    expect(isCaptionsOn(document)).toBe(false)
+    expect(readCaptionsState(document)).toBe('off')
     render(MEET_IN_CALL_EN)
     expect(findTurnOnCaptionsButton(document)).toBeNull()
-    expect(isCaptionsOn(document)).toBe(true)
+    expect(readCaptionsState(document)).toBe('on')
+  })
+
+  test.each([
+    ['desligadas, painel fechado', { on: false, open: false }, 'off'],
+    ['desligadas, painel aberto', { on: false, open: true }, 'off'],
+    ['ligadas, painel fechado', { on: true, open: false }, 'on'],
+    ['ligadas, painel aberto', { on: true, open: true }, 'on'],
+  ])('estado das legendas no Meet com painel: %s', (_, state, expected) => {
+    render(meetWithPanel(state))
+    expect(readCaptionsState(document)).toBe(expected)
+  })
+
+  test('estado das legendas em português, com o painel fechado', () => {
+    render(
+      '<button aria-label="Legendas e tradução" aria-pressed="false"></button>'
+    )
+    expect(readCaptionsState(document)).toBe('off')
+    render('<button aria-label="Desativar legenda instantânea"></button>')
+    expect(readCaptionsState(document)).toBe('on')
+  })
+
+  test('sem nada conhecido, o estado das legendas é desconhecido', () => {
+    render(MEET_CAPTIONS_UNREADABLE_EN)
+    expect(readCaptionsState(document)).toBe('unknown')
+  })
+
+  test('o botão de ir para o fim não conta como texto de legenda', () => {
+    render(CAPTIONS_REGION_EMPTY)
+    expect(hasCaptionText(findCaptionsRegion(document)!)).toBe(false)
+    render(CAPTIONS_REGION_EN)
+    expect(hasCaptionText(findCaptionsRegion(document)!)).toBe(true)
   })
 
   test('lê o título da reunião', () => {

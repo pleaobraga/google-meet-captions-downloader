@@ -5,20 +5,22 @@ import {
   listMeetings,
   renameMeeting,
   saveMeeting,
-  setLiveStatus,
 } from '@/shared/storage'
 import type { Meeting, ObservedBlock } from '@/shared/types'
+import { createFakeLock } from './__fixtures__/fake-lock'
 import { HEARTBEAT_MS, Recorder, UNAVAILABLE_AFTER_MS } from './recorder'
 
 const CODE = 'abc-defg-hij'
 const at = (iso: string) => new Date(iso).getTime()
 let n = 0
+let acquireLock = createFakeLock()
 
 function createRecorder(tabToken = 'tab-1', diagnostics = false) {
   return new Recorder({
     now: () => Date.now(),
     createId: () => `u${++n}`,
     tabToken,
+    acquireLock,
     diagnosticsEnabled: () => diagnostics,
     userAgent: 'ua',
     language: 'pt-BR',
@@ -33,6 +35,7 @@ const blocks = (text: string): ObservedBlock[] => [
 describe('Recorder', () => {
   beforeEach(() => {
     n = 0
+    acquireLock = createFakeLock()
     vi.useFakeTimers()
     vi.setSystemTime(at('2026-11-14T10:00:00-03:00'))
   })
@@ -190,7 +193,7 @@ describe('Recorder', () => {
     await vi.advanceTimersByTimeAsync(UNAVAILABLE_AFTER_MS - 1)
     recorder.observe(null, 'unknown', null)
     await vi.advanceTimersByTimeAsync(0)
-    expect((await getLiveStatus())?.state).toBe('recording')
+    expect((await getLiveStatus())?.state).toBe('waiting')
     await vi.advanceTimersByTimeAsync(1)
     recorder.observe(null, 'unknown', null)
     await vi.advanceTimersByTimeAsync(0)
@@ -214,24 +217,79 @@ describe('Recorder', () => {
     expect(again.captionsOffByUser).toBe(false)
   })
 
-  test('não grava se outra aba já grava a mesma reunião', async () => {
-    await setLiveStatus({
-      meetingId: null,
-      code: CODE,
-      title: 'Daily',
-      since: Date.now(),
-      heartbeatAt: Date.now(),
-      state: 'recording',
-      utteranceCount: 0,
-      tabToken: 'outra-aba',
-    })
-    const recorder = createRecorder('tab-1')
+  test('lembra que eu desliguei mesmo sem nenhuma fala gravada', async () => {
+    const recorder = createRecorder()
     await recorder.join(CODE, 'Daily')
-    expect(recorder.blocked).toBe(true)
-    recorder.observe(blocks('oi'), 'on', null)
+    recorder.observe([], 'on', null)
+    recorder.observe(null, 'off', null)
+    await recorder.leave()
+    expect(await listMeetings()).toEqual([])
+
+    const again = createRecorder()
+    await again.join(CODE, 'Daily')
+    expect(again.captionsOffByUser).toBe(true)
+    await again.leave()
+
+    const other = createRecorder()
+    await other.join('xyz-abcd-efg', 'Outra')
+    expect(other.captionsOffByUser).toBe(false)
+  })
+
+  test('só diz que está gravando depois da primeira fala desta entrada', async () => {
+    const first = createRecorder()
+    await first.join(CODE, 'Daily')
+    first.observe(blocks('oi'), 'on', null)
+    await first.leave()
+
+    const recorder = createRecorder()
+    await recorder.join(CODE, 'Daily')
+    expect(await getLiveStatus()).toMatchObject({ state: 'waiting' })
+    recorder.observe([], 'on', null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await getLiveStatus())?.state).toBe('waiting')
+    recorder.observe([{ key: {}, speaker: 'Ana', text: 'voltei' }], 'on', null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await getLiveStatus())?.state).toBe('recording')
+    recorder.observe([], 'on', null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await getLiveStatus())?.state).toBe('recording')
+  })
+
+  test('com várias abas na reunião, só uma grava, e outra assume quando ela sai', async () => {
+    const tabs = ['tab-1', 'tab-2', 'tab-3'].map((t) => createRecorder(t))
+    await Promise.all(tabs.map((tab) => tab.join(CODE, 'Daily')))
+    expect(tabs.map((tab) => tab.blocked)).toEqual([false, true, true])
+    tabs[1].observe(blocks('oi'), 'on', null)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await listMeetings()).toEqual([])
-    expect((await getLiveStatus())?.tabToken).toBe('outra-aba')
+    expect((await getLiveStatus())?.tabToken).toBe('tab-1')
+
+    await tabs[0].leave()
+    await Promise.all(tabs.slice(1).map((tab) => tab.join(CODE, 'Daily')))
+    expect(tabs.slice(1).map((tab) => tab.blocked)).toEqual([false, true])
+  })
+
+  test('se entrar falhar, dá para tentar de novo', async () => {
+    const recorder = createRecorder()
+    vi.spyOn(chrome.storage.local, 'get').mockRejectedValueOnce(
+      new Error('falhou')
+    )
+    await expect(recorder.join(CODE, 'Daily')).rejects.toThrow('falhou')
+    await recorder.join(CODE, 'Daily')
+    expect(recorder.blocked).toBe(false)
+    expect(recorder.active).toBe(true)
+  })
+
+  test('abandon solta a reunião sem salvar', async () => {
+    const recorder = createRecorder('tab-1')
+    await recorder.join(CODE, 'Daily')
+    recorder.observe(blocks('oi'), 'on', null)
+    recorder.abandon()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await listMeetings()).toEqual([])
+    const other = createRecorder('tab-2')
+    await other.join(CODE, 'Daily')
+    expect(other.blocked).toBe(false)
   })
 
   test('com diagnóstico ligado, salva o log mesmo sem falas', async () => {

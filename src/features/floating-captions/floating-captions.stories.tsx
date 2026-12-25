@@ -39,7 +39,7 @@ const meta = {
   title: 'Janela flutuante/FloatingCaptions',
   component: FloatingCaptions,
   args: {
-    store: storeWith({ status: 'recording', utterances: [], sessions: [] }),
+    store: storeWith({ status: 'waiting', utterances: [], sessions: [] }),
     myName: 'Maria',
     fontSize: 16,
     onFontSizeChange: () => {},

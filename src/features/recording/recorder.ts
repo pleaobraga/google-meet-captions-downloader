@@ -2,10 +2,11 @@ import {
   clearLiveStatus,
   findLatestMeetingByCode,
   getDiagnostics,
-  getLiveStatus,
   getMeeting,
+  isCaptionsOff,
   saveDiagnostics,
   saveMeeting,
+  setCaptionsOff,
   setLiveStatus,
 } from '@/shared/storage'
 import type {
@@ -19,6 +20,7 @@ import type {
 import { CaptionTracker } from './caption-tracker'
 import { DiagnosticRecorder } from './diagnostics'
 import { shouldContinueMeeting } from './meeting-identity'
+import type { AcquireMeetingLock, ReleaseLock } from './meeting-lock'
 
 export const SAVE_INTERVAL_MS = 1_000
 export const HEARTBEAT_MS = 15_000
@@ -28,6 +30,7 @@ export type RecorderOptions = {
   now: () => number
   createId: () => string
   tabToken: string
+  acquireLock: AcquireMeetingLock
   diagnosticsEnabled: () => boolean
   userAgent: string
   language: string
@@ -46,10 +49,13 @@ export class Recorder {
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private missingSince: number | null = null
-  private state: LiveState = 'recording'
+  private state: LiveState = 'waiting'
   private diagnostics: DiagnosticRecorder | null = null
   private blockedCode: string | null = null
+  private releaseLock: ReleaseLock | null = null
   private sawCaptionsOn = false
+  private sawSpeech = false
+  private offByUser = false
   private versionCounter = 0
 
   constructor(options: RecorderOptions) {
@@ -89,38 +95,31 @@ export class Recorder {
   }
 
   get captionsOffByUser(): boolean {
-    return this.meeting?.captionsOffByUser ?? false
+    return this.meeting !== null && this.offByUser
   }
 
-  /**
-   * Libera o bloqueio quando a outra aba parou de mandar heartbeat (por exemplo,
-   * o status ficou para trás depois de recarregar a página).
-   */
-  async refreshBlocked(): Promise<void> {
-    const code = this.blockedCode
-    if (code === null) return
-    const live = await getLiveStatus(this.options.now())
-    if (
-      !live ||
-      live.code !== code ||
-      live.tabToken === this.options.tabToken
-    ) {
-      this.blockedCode = null
-    }
-  }
-
+  /** Entra na reunião. Se outra aba já a grava, fica bloqueado: chame de novo. */
   async join(code: string, title: string): Promise<void> {
-    const now = this.options.now()
-
-    const live = await getLiveStatus(now)
-    if (live && live.code === code && live.tabToken !== this.options.tabToken) {
-      this.blockedCode = code
-      return
+    const release = await this.options.acquireLock(code)
+    this.blockedCode = release ? null : code
+    if (!release) return
+    this.releaseLock = release
+    try {
+      await this.open(code, title)
+    } catch (error) {
+      // Sem soltar, a própria aba ficaria bloqueada na próxima tentativa.
+      this.unlock()
+      throw error
     }
+  }
 
+  private async open(code: string, title: string): Promise<void> {
+    const now = this.options.now()
     this.tracker = new CaptionTracker(this.options.createId)
     this.persisted = false
     this.sawCaptionsOn = false
+    this.sawSpeech = false
+    this.offByUser = await isCaptionsOff(code, now)
 
     const previous = await findLatestMeetingByCode(code)
     const existing =
@@ -157,7 +156,7 @@ export class Recorder {
         )
       : null
 
-    this.state = 'recording'
+    this.state = 'waiting'
     this.missingSince = null
     this.versionCounter++
     this.heartbeatTimer = setInterval(() => this.heartbeat(), HEARTBEAT_MS)
@@ -182,10 +181,7 @@ export class Recorder {
       if (captionsState === 'off') {
         this.state = 'captions-off'
         this.missingSince = null
-        if (this.sawCaptionsOn && meeting.captionsOffByUser !== true) {
-          meeting.captionsOffByUser = true
-          changed = true
-        }
+        if (this.sawCaptionsOn) this.rememberOffByUser(meeting.code, true)
       } else {
         this.missingSince ??= now
         if (now - this.missingSince >= UNAVAILABLE_AFTER_MS) {
@@ -194,13 +190,11 @@ export class Recorder {
       }
     } else {
       this.missingSince = null
-      this.state = 'recording'
       this.sawCaptionsOn = true
+      if (blocks.length > 0) this.sawSpeech = true
+      this.state = this.sawSpeech ? 'recording' : 'waiting'
       changed = this.tracker.sync(blocks, now)
-      if (meeting.captionsOffByUser) {
-        meeting.captionsOffByUser = false
-        changed = true
-      }
+      this.rememberOffByUser(meeting.code, false)
     }
 
     if (changed) this.scheduleSave()
@@ -231,20 +225,45 @@ export class Recorder {
     const meeting = this.meeting
     if (!meeting) return
     // Zera antes de qualquer await: um timer pendente não pode salvar depois.
+    this.reset()
+
+    try {
+      this.tracker.finalizeAll()
+      const session = meeting.sessions.at(-1)
+      if (session) session.endedAt = this.options.now()
+
+      await this.persist(meeting)
+      this.diagnostics = null
+      await clearLiveStatus(this.options.tabToken)
+    } finally {
+      this.unlock()
+    }
+  }
+
+  /** Larga a reunião sem salvar, quando o Chrome já cortou o acesso ao storage. */
+  abandon(): void {
+    this.blockedCode = null
+    this.reset()
+    this.unlock()
+  }
+
+  private reset(): void {
     this.meeting = null
     this.versionCounter++
-
     this.clearSaveTimer()
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     this.heartbeatTimer = null
+  }
 
-    this.tracker.finalizeAll()
-    const session = meeting.sessions.at(-1)
-    if (session) session.endedAt = this.options.now()
+  private unlock(): void {
+    this.releaseLock?.()
+    this.releaseLock = null
+  }
 
-    await this.persist(meeting)
-    this.diagnostics = null
-    await clearLiveStatus(this.options.tabToken)
+  private rememberOffByUser(code: string, off: boolean): void {
+    if (this.offByUser === off) return
+    this.offByUser = off
+    void setCaptionsOff(code, this.options.now(), off)
   }
 
   private scheduleSave(): void {

@@ -12,6 +12,7 @@ export const FONT_STEP = 2
 
 const MESSAGES: Record<FloatingStatus, string> = {
   idle: 'Nenhuma reunião em andamento',
+  waiting: 'Aguardando legendas…',
   recording: 'Aguardando legendas…',
   'captions-off': 'Legendas desligadas',
   stopped: 'Gravação parada nesta reunião',

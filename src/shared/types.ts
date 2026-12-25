@@ -20,7 +20,6 @@ export type Meeting = {
   sessions: Session[]
   utterances: Utterance[]
   legacy?: boolean
-  captionsOffByUser?: boolean
 }
 
 export type MeetingSummary = {
@@ -54,7 +53,11 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 export type LiveState =
-  'recording' | 'captions-off' | 'captions-unavailable' | 'stopped' // gravação parada só nesta reunião (etapa 2)
+  | 'waiting' // entrei na reunião e ainda não apareceu nenhuma fala
+  | 'recording'
+  | 'captions-off'
+  | 'captions-unavailable'
+  | 'stopped' // gravação parada só nesta reunião (etapa 2)
 
 export type LiveStatus = {
   meetingId: string | null

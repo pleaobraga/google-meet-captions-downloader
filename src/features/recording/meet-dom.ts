@@ -1,9 +1,16 @@
-import type { ObservedBlock } from '@/shared/types'
+import type { CaptionsState, ObservedBlock } from '@/shared/types'
 
 export const MEET_LABELS = {
   captionsRegion: ['captions', 'legendas'],
+  // Botão fixo na barra. Ele abre o painel onde fica o botão de ligar as legendas.
+  captionsPanel: ['captions and translation', 'legendas e tradução'],
   turnOnCaptions: ['turn on captions', 'ativar legendas'],
-  turnOffCaptions: ['turn off captions', 'desativar legendas'],
+  turnOffCaptions: [
+    'turn off captions',
+    'turn off live captions',
+    'desativar legendas',
+    'desativar legenda instantânea',
+  ],
   leaveCall: ['leave call', 'sair da chamada'],
 }
 
@@ -56,19 +63,26 @@ export function findTurnOnCaptionsButton(doc: Document): HTMLElement | null {
   return findButton(doc, MEET_LABELS.turnOnCaptions)
 }
 
-/** O botão de legendas do Meet, ligado ou desligado. */
-export function findCaptionsToggleButton(doc: Document): HTMLElement | null {
-  return (
-    findButton(doc, MEET_LABELS.turnOnCaptions) ??
-    findButton(doc, MEET_LABELS.turnOffCaptions)
-  )
+export function findCaptionsPanelButton(doc: Document): HTMLElement | null {
+  return findButton(doc, MEET_LABELS.captionsPanel)
 }
 
-export function isCaptionsOn(doc: Document): boolean {
-  return (
-    findButton(doc, MEET_LABELS.turnOffCaptions) !== null ||
-    findCaptionsRegion(doc) !== null
-  )
+/**
+ * Se as legendas estão ligadas no Meet. O botão de ligar só existe com o painel
+ * aberto; com ele fechado, quem informa é o `aria-pressed` do botão da barra.
+ */
+export function readCaptionsState(doc: Document): CaptionsState {
+  if (findTurnOnCaptionsButton(doc)) return 'off'
+  const pressed = findCaptionsPanelButton(doc)?.getAttribute('aria-pressed')
+  if (pressed === 'false') return 'off'
+  if (
+    pressed === 'true' ||
+    findButton(doc, MEET_LABELS.turnOffCaptions) ||
+    findCaptionsRegion(doc)
+  ) {
+    return 'on'
+  }
+  return 'unknown'
 }
 
 export function findLeaveCallButton(doc: Document): HTMLElement | null {
@@ -122,6 +136,13 @@ function blockFromAvatar(img: Element, region: Element) {
     parent = parent.parentElement
   }
   return null
+}
+
+/** Se a região tem algum texto além dos botões do Meet ("Ir para o final"). */
+export function hasCaptionText(region: HTMLElement): boolean {
+  const copy = region.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('button, [role="button"]').forEach((el) => el.remove())
+  return textOf(copy) !== ''
 }
 
 export function readCaptionBlocks(region: HTMLElement): ObservedBlock[] {

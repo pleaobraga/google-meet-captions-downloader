@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   index: 'meetingIndex',
   live: 'live',
   stops: 'recordingStops',
+  captionsOff: 'captionsOff',
   meeting: (id: string) => `meeting:${id}`,
   diagnostics: (id: string) => `diagnostics:${id}`,
 }
@@ -195,28 +196,60 @@ export async function listDiagnostics(): Promise<DiagnosticSummary[]> {
     .sort((a, b) => b.startedAt - a.startedAt)
 }
 
-type RecordingStop = { code: string; at: number }
+type DayMark = { code: string; at: number }
 
-async function readStops(): Promise<RecordingStop[]> {
-  return (await read<RecordingStop[]>(STORAGE_KEYS.stops)) ?? []
+async function readMarks(key: string): Promise<DayMark[]> {
+  return (await read<DayMark[]>(key)) ?? []
+}
+
+/** Marca ou desmarca a reunião com este código, só no dia de `now`. */
+async function setMark(
+  key: string,
+  code: string,
+  now: number,
+  marked: boolean
+): Promise<void> {
+  const marks = (await readMarks(key)).filter(
+    (mark) => mark.code !== code && sameLocalDay(mark.at, now)
+  )
+  if (marked) marks.push({ code, at: now })
+  await chrome.storage.local.set({ [key]: marks })
+}
+
+async function getMarkedCodes(key: string, now: number): Promise<string[]> {
+  return (await readMarks(key))
+    .filter((mark) => sameLocalDay(mark.at, now))
+    .map((mark) => mark.code)
 }
 
 /** Para de gravar a reunião com este código, só no dia de `now` (R3.9). */
 export async function stopRecording(code: string, now: number): Promise<void> {
-  const stops = (await readStops()).filter(
-    (stop) => stop.code !== code && sameLocalDay(stop.at, now)
-  )
-  stops.push({ code, at: now })
-  await chrome.storage.local.set({ [STORAGE_KEYS.stops]: stops })
+  await setMark(STORAGE_KEYS.stops, code, now, true)
 }
 
-export async function resumeRecording(code: string): Promise<void> {
-  const stops = (await readStops()).filter((stop) => stop.code !== code)
-  await chrome.storage.local.set({ [STORAGE_KEYS.stops]: stops })
+export async function resumeRecording(
+  code: string,
+  now: number = Date.now()
+): Promise<void> {
+  await setMark(STORAGE_KEYS.stops, code, now, false)
 }
 
 export async function getStoppedCodes(now: number): Promise<string[]> {
-  return (await readStops())
-    .filter((stop) => sameLocalDay(stop.at, now))
-    .map((stop) => stop.code)
+  return getMarkedCodes(STORAGE_KEYS.stops, now)
+}
+
+/** Lembra se eu desliguei as legendas desta reunião, mesmo sem falas (R3.3). */
+export async function setCaptionsOff(
+  code: string,
+  now: number,
+  off: boolean
+): Promise<void> {
+  await setMark(STORAGE_KEYS.captionsOff, code, now, off)
+}
+
+export async function isCaptionsOff(
+  code: string,
+  now: number
+): Promise<boolean> {
+  return (await getMarkedCodes(STORAGE_KEYS.captionsOff, now)).includes(code)
 }

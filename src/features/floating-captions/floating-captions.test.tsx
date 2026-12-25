@@ -37,6 +37,7 @@ function setup(snapshot?: FloatingSnapshot, fontSize = 16) {
 describe('FloatingCaptions', () => {
   test.each([
     ['idle', 'Nenhuma reunião em andamento'],
+    ['waiting', 'Aguardando legendas…'],
     ['recording', 'Aguardando legendas…'],
     ['captions-off', 'Legendas desligadas'],
     ['stopped', 'Gravação parada nesta reunião'],

@@ -16,7 +16,7 @@ Extensão do Chrome que grava as legendas do Google Meet inteiras, com o nome de
 1. Entre numa reunião do Google Meet. Com a extensão ligada, as legendas ligam sozinhas e a gravação começa na primeira fala.
 2. Clique no ícone da extensão na barra do Chrome para ver se ela está gravando, parar a gravação daquela reunião ou desligar a extensão.
 3. No mesmo menu, clique em **Abrir reuniões salvas** para ler, buscar, renomear, apagar ou baixar as reuniões.
-4. Durante a reunião, clique no botão **⧉**, ao lado do botão de legendas do Meet, para abrir a janela flutuante.
+4. Durante a reunião, clique no botão **⧉**, ao lado da barra de botões do Meet, para abrir a janela flutuante.
 
 O ícone da extensão mostra o estado atual: `REC` enquanto grava, `OFF` quando está desligada e `!` quando não consegue ler as legendas.
 

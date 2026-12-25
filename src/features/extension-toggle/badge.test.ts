@@ -55,6 +55,8 @@ describe('applyBadge', () => {
   test('aguardando a primeira fala ou legendas desligadas: sem selo', async () => {
     await applyBadge(true, { ...live, meetingId: null })
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' })
+    await applyBadge(true, { ...live, state: 'waiting' })
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' })
     await applyBadge(true, { ...live, state: 'captions-off' })
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' })
   })

@@ -27,7 +27,7 @@ export function LiveStatusLine({ live, now }: LiveStatusLineProps) {
   if (live.state === 'captions-off') {
     return <p className="text-sm">Legendas desligadas · gravação pausada</p>
   }
-  if (live.meetingId === null) {
+  if (live.state === 'waiting' || live.meetingId === null) {
     return (
       <p className="text-sm">Na reunião {live.code} · aguardando legendas</p>
     )
