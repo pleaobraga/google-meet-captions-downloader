@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Meet - Daily do time</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #202124;
+        color: #e8eaed;
+        font-family: 'Liberation Sans', Arial, sans-serif;
+        height: 100vh;
+        overflow: hidden;
+      }
+      #app {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+      }
+      main {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        align-items: center;
+        padding: 16px;
+        position: relative;
+      }
+      .tile {
+        position: relative;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #3c4043;
+        height: 100%;
+        max-height: 420px;
+        aspect-ratio: 16/9;
+        max-width: 46%;
+      }
+      .captions-on .tile {
+        max-height: 300px;
+      }
+      .tile video {
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, #5f6368, #3c4043);
+        display: block;
+      }
+      .tile span {
+        position: absolute;
+        left: 12px;
+        bottom: 10px;
+        font-size: 13px;
+      }
+      #captionsBox {
+        height: 170px;
+        flex: none;
+        padding: 0 120px;
+      }
+      [role='region'] {
+        height: 100%;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .block {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      .block img {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+      }
+      .who {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        min-width: 150px;
+        font-size: 13px;
+        color: #bdc1c6;
+      }
+      .said {
+        font-size: 20px;
+        line-height: 1.35;
+      }
+      #bar {
+        height: 80px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+      #bar .title {
+        position: absolute;
+        left: 24px;
+        font-size: 15px;
+      }
+      #bar .group {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      #bar button.m {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 0;
+        background: #3c4043;
+        color: #fff;
+        font-size: 13px;
+      }
+      #bar button.leave {
+        background: #ea4335;
+        width: 60px;
+        border-radius: 22px;
+      }
+      #lobby {
+        display: flex;
+        height: 100vh;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const EN = params.get('lang') === 'en'
+      const TITLE = params.get('title') ?? 'Daily do time'
+      const L = EN
+        ? {
+            on: 'Turn on captions (c)',
+            off: 'Turn off captions (c)',
+            leave: 'Leave call',
+            region: 'Captions',
+          }
+        : {
+            on: 'Ativar legendas (c)',
+            off: 'Desativar legendas (c)',
+            leave: 'Sair da chamada',
+            region: 'Legendas',
+          }
+      const PX =
+        'data:image/svg+xml;utf8,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="14" fill="#8ab4f8"/></svg>'
+        )
+      const app = document.getElementById('app')
+      const isMeeting = /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(location.pathname)
+      const blocks = new Map()
+      let captions = false,
+        inCall = false,
+        clicks = 0
+
+      function lobby(text) {
+        inCall = false
+        captions = false
+        blocks.clear()
+        app.className = ''
+        app.innerHTML = `<div id="lobby"><h2>${text}</h2><button aria-label="Participar agora">Participar agora</button></div>`
+      }
+      function join() {
+        inCall = true
+        app.innerHTML = `
+  <main><div class="tile"><video></video><span>Ana Souza</span></div><div class="tile"><video></video><span>Pedro (você)</span></div></main>
+  <div id="slot"></div>
+  <div id="bar"><div class="title" data-meeting-title="${TITLE}">${TITLE}</div>
+    <div class="group"><button class="m" aria-label="Microfone">mic</button><button class="m" aria-label="Câmera">cam</button>
+    <span><button class="m" id="cc" aria-label="${L.on}">CC</button></span><button class="m" aria-label="Mais opções">⋮</button>
+    <button class="m leave" aria-label="${L.leave}">sair</button></div></div>`
+        document.getElementById('cc').onclick = () => {
+          clicks++
+          setCaptions(!captions)
+        }
+        document.querySelector('.leave').onclick = () =>
+          lobby('Você saiu da reunião')
+      }
+      function region() {
+        return document.querySelector('[role=region]')
+      }
+      function makeRegion() {
+        document.getElementById('slot').innerHTML =
+          `<div id="captionsBox"><div class="wrap" style="height:100%"><div role="region" aria-label="${L.region}" tabindex="0"><div class="list"></div></div></div></div>`
+      }
+      function setCaptions(on) {
+        captions = on
+        document
+          .getElementById('cc')
+          .setAttribute('aria-label', on ? L.off : L.on)
+        document.getElementById('cc').style.background = on
+          ? '#8ab4f8'
+          : '#3c4043'
+        app.classList.toggle('captions-on', on)
+        blocks.clear()
+        document.getElementById('slot').innerHTML = ''
+      }
+      function say(id, speaker, text) {
+        if (!captions) return false
+        if (!region()) makeRegion()
+        let b = blocks.get(id)
+        if (!b || !b.isConnected) {
+          b = document.createElement('div')
+          b.className = 'block'
+          b.innerHTML = `<div class="who"><img src="${PX}" alt=""><div><span></span></div></div><div class="said"><span></span></div>`
+          region().querySelector('.list').append(b)
+          blocks.set(id, b)
+        }
+        b.querySelector('.who span').textContent = speaker
+        b.querySelector('.said span').textContent = text
+        return true
+      }
+      function drop(id) {
+        blocks.get(id)?.remove()
+        blocks.delete(id)
+        if (blocks.size === 0) document.getElementById('slot').innerHTML = ''
+      }
+      // O Meet recria a regiao com as mesmas falas (nos novos, texto igual)
+      function recreate() {
+        const cur = [...blocks].map(([id, b]) => [
+          id,
+          b.querySelector('.who span').textContent,
+          b.querySelector('.said span').textContent,
+        ])
+        document.getElementById('slot').innerHTML = ''
+        blocks.clear()
+        makeRegion()
+        for (const c of cur) say(...c)
+      }
+      // Meet mudou a estrutura: texto sem avatar
+      function breakDom(text) {
+        if (!region()) makeRegion()
+        region().innerHTML = `<p>${text}</p>`
+      }
+      window.meet = {
+        say,
+        drop,
+        recreate,
+        breakDom,
+        setCaptions,
+        join,
+        lobby,
+        get captions() {
+          return captions
+        },
+        get clicks() {
+          return clicks
+        },
+      }
+      if (isMeeting && !params.has('lobby')) join()
+      else lobby(isMeeting ? 'Pronto para participar?' : 'Google Meet')
+    </script>
+  </body>
+</html>
