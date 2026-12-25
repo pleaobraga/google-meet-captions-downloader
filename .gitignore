@@ -29,3 +29,7 @@ storybook-static
 
 # brainstorming mockups
 .superpowers/
+
+# real Meet test images and report: they show personal data
+docs/testes/imagens-meet-real/
+docs/testes/relatorio/
