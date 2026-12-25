@@ -97,3 +97,22 @@ test('esconder as legendas amplia o vídeo e mostrar desfaz o zoom', () => {
   showCaptions(document)
   expect(document.getElementById('stage')).not.toHaveAttribute(ZOOM_ATTR)
 })
+
+test('escondida, a caixa das legendas continua ocupando o espaço dela', () => {
+  document.body.innerHTML = MEET_LAYOUT
+  hideCaptions(document)
+  const captions = document.getElementById('captions-box')!
+  expect(getComputedStyle(captions).visibility).toBe('hidden')
+  expect(getComputedStyle(captions).display).not.toBe('none')
+})
+
+test('sem ninguém com câmera, não esconde a área dos participantes', () => {
+  document.body.innerHTML = `
+<div>
+  <div><main id="stage"></main><div id="captions-box">${CAPTIONS_REGION_EN}</div></div>
+  <div><button aria-label="Leave call"></button></div>
+</div>`
+  hideCaptions(document)
+  expect(document.getElementById('captions-box')).toHaveAttribute(HIDDEN_ATTR)
+  expect(document.querySelectorAll(`[${HIDDEN_ATTR}]`)).toHaveLength(1)
+})

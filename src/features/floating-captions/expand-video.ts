@@ -1,29 +1,30 @@
 import { findLeaveCallButton } from '@/features/recording/meet-dom'
+import { visibleBoxes, type Box } from './box'
 
 export const ZOOM_STYLE_ID = 'meet-captions-zoom-style'
 export const ZOOM_ATTR = 'data-meet-captions-zoom'
 const BAR_GAP_PX = 8
-
-export type Box = { left: number; top: number; width: number; height: number }
+/** O quadro de cada participante, com ou sem câmera. */
+const TILE = '[data-participant-id]'
 
 /** Deslocamento em px e escala, com origem no canto superior esquerdo da área de vídeo. */
 export type VideoZoom = { scale: number; x: number; y: number }
 
 /**
- * Zoom que faz os vídeos ocuparem o espaço disponível, centralizados. O Meet
+ * Zoom que faz os quadros ocuparem o espaço disponível, centralizados. O Meet
  * calcula o tamanho dos vídeos pelo estado "legendas ligadas" e não recalcula
  * quando a caixa das legendas some, então a ampliação é só visual (R4.8).
  */
 export function computeVideoZoom(
   main: Box,
   available: Box,
-  videos: Box[]
+  tiles: Box[]
 ): VideoZoom | null {
-  if (videos.length === 0 || available.height <= 0) return null
-  const left = Math.min(...videos.map((v) => v.left))
-  const top = Math.min(...videos.map((v) => v.top))
-  const right = Math.max(...videos.map((v) => v.left + v.width))
-  const bottom = Math.max(...videos.map((v) => v.top + v.height))
+  if (tiles.length === 0 || available.height <= 0) return null
+  const left = Math.min(...tiles.map((t) => t.left))
+  const top = Math.min(...tiles.map((t) => t.top))
+  const right = Math.max(...tiles.map((t) => t.left + t.width))
+  const bottom = Math.max(...tiles.map((t) => t.top + t.height))
   const scale = Math.min(
     available.width / (right - left),
     available.height / (bottom - top)
@@ -41,7 +42,7 @@ export function computeVideoZoom(
 function findVideoArea(doc: Document): HTMLElement | null {
   return (
     Array.from(doc.querySelectorAll('main')).find((m) =>
-      m.querySelector('video')
+      m.querySelector(`${TILE}, video`)
     ) ?? null
   )
 }
@@ -55,13 +56,15 @@ function findToolbar(leave: HTMLElement, main: HTMLElement): HTMLElement {
   return bar
 }
 
-function visibleBoxes(elements: Element[]): Box[] {
-  return elements
-    .map((el) => el.getBoundingClientRect())
-    .filter((r) => r.width > 0 && r.height > 0)
+/** Os quadros da reunião. O vídeo pode ser maior que o quadro, que o recorta. */
+function findTiles(main: HTMLElement): Element[] {
+  const looseVideos = Array.from(main.querySelectorAll('video')).filter(
+    (video) => !video.closest(TILE)
+  )
+  return [...main.querySelectorAll(TILE), ...looseVideos]
 }
 
-/** Amplia os vídeos até a barra de botões. Pode ser chamada a cada ciclo. */
+/** Amplia os quadros até a barra de botões. Pode ser chamada a cada ciclo. */
 export function expandVideo(doc: Document): void {
   const main = findVideoArea(doc)
   const leave = findLeaveCallButton(doc)
@@ -81,7 +84,7 @@ export function expandVideo(doc: Document): void {
       width: area.width,
       height: barTop - BAR_GAP_PX - area.top,
     },
-    visibleBoxes(Array.from(main.querySelectorAll('video')))
+    visibleBoxes(findTiles(main))
   )
   if (!zoom) {
     doc.getElementById(ZOOM_STYLE_ID)?.remove()

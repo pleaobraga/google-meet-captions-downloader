@@ -20,7 +20,7 @@ export function findCaptionsContainer(doc: Document): HTMLElement | null {
   while (
     parent &&
     parent !== doc.body &&
-    !parent.querySelector('video') &&
+    !parent.querySelector('main, video') &&
     !parent.contains(leave)
   ) {
     box = parent
@@ -31,13 +31,15 @@ export function findCaptionsContainer(doc: Document): HTMLElement | null {
 
 /**
  * Esconde as legendas da página do Meet e amplia o vídeo no lugar delas. O
- * texto continua sendo lido (R4.8).
+ * texto continua sendo lido (R4.8). A caixa continua ocupando o espaço dela: se
+ * sumisse, o Meet poderia aumentar o vídeo por conta própria, e as legendas
+ * voltariam por cima dele ao fechar a janela.
  */
 export function hideCaptions(doc: Document): void {
   if (!doc.getElementById(HIDE_STYLE_ID)) {
     const style = doc.createElement('style')
     style.id = HIDE_STYLE_ID
-    style.textContent = `[${HIDDEN_ATTR}] { display: none !important; }`
+    style.textContent = `[${HIDDEN_ATTR}], [${HIDDEN_ATTR}] * { visibility: hidden !important; }`
     doc.head.append(style)
   }
   findCaptionsContainer(doc)?.setAttribute(HIDDEN_ATTR, '')

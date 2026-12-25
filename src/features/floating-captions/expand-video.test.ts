@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from 'vitest'
+import type { Box } from './box'
 import {
   ZOOM_ATTR,
   ZOOM_STYLE_ID,
   computeVideoZoom,
   expandVideo,
   restoreVideo,
-  type Box,
   type VideoZoom,
 } from './expand-video'
 
@@ -104,4 +104,34 @@ test('sem a barra de botões do Meet, não mexe no vídeo', () => {
   expandVideo(document)
   expect(document.getElementById('stage')).not.toHaveAttribute(ZOOM_ATTR)
   expect(document.getElementById(ZOOM_STYLE_ID)).toBeNull()
+})
+
+test('quem está sem câmera entra na conta e não sai da tela', () => {
+  document.body.innerHTML = `
+<main id="stage">
+  <div data-participant-id="a" id="camera"><video id="video"></video></div>
+  <div data-participant-id="b" id="avatar"></div>
+</main>
+<div id="toolbar"><button aria-label="Leave call"></button></div>`
+  stubRect(document.getElementById('stage')!, MAIN)
+  stubRect(document.getElementById('toolbar')!, box(0, 879, 1920, 80))
+  stubRect(document.getElementById('camera')!, box(16, 64, 1050, 591))
+  // O vídeo passa do quadro, que o recorta: quem vale é o quadro.
+  stubRect(document.getElementById('video')!, box(16, -200, 1050, 1200))
+  stubRect(document.getElementById('avatar')!, box(1080, 64, 700, 591))
+  expandVideo(document)
+  const css = document.getElementById(ZOOM_STYLE_ID)!.textContent!
+  const scale = Number(/scale\(([\d.]+)\)/.exec(css)![1])
+  expect(scale).toBeCloseTo(1888 / (1780 - 16), 3)
+})
+
+test('amplia também quando ninguém está com câmera', () => {
+  document.body.innerHTML = `
+<main id="stage"><div data-participant-id="a" id="avatar"></div></main>
+<div id="toolbar"><button aria-label="Leave call"></button></div>`
+  stubRect(document.getElementById('stage')!, MAIN)
+  stubRect(document.getElementById('toolbar')!, box(0, 879, 1920, 80))
+  stubRect(document.getElementById('avatar')!, box(434, 64, 1050, 591))
+  expandVideo(document)
+  expect(document.getElementById('stage')).toHaveAttribute(ZOOM_ATTR)
 })
