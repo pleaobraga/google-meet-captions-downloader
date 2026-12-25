@@ -1,9 +1,24 @@
 import type { ObservedBlock, Utterance } from '@/shared/types'
+import {
+  addLostTail,
+  findLostTail,
+  restoreLostTails,
+  type LostTail,
+} from './lost-tail'
 import { mergeCaptionText } from './merge-text'
+
+type OpenBlock = {
+  utterance: Utterance
+  /** Último texto lido do bloco. */
+  shown: string
+  /** Texto da fala pelo Meet, sem os trechos recuperados. */
+  base: string
+  lostTails: LostTail[]
+}
 
 export class CaptionTracker {
   private list: Utterance[] = []
-  private open = new Map<object, Utterance>()
+  private open = new Map<object, OpenBlock>()
   private readonly createId: () => string
 
   constructor(createId: () => string) {
@@ -29,30 +44,39 @@ export class CaptionTracker {
       const speaker = block.speaker.trim()
       seen.add(block.key)
 
-      const current = this.open.get(block.key)
-      if (!current) {
+      const openBlock = this.open.get(block.key)
+      if (!openBlock) {
         this.openUtterance(block.key, speaker, text, now)
         changed = true
         continue
       }
 
-      if (speaker && speaker !== current.speaker) {
-        current.speaker = speaker
+      const { utterance } = openBlock
+      if (speaker && speaker !== utterance.speaker) {
+        utterance.speaker = speaker
         changed = true
       }
-      if (text === current.text) continue
+      if (text === openBlock.shown) continue
 
-      const merged = mergeCaptionText(current.text, text)
+      const merged = mergeCaptionText(openBlock.base, text)
       if (merged.kind === 'split') {
-        current.final = true
-        this.openUtterance(block.key, current.speaker, merged.text, now)
+        utterance.final = true
+        this.openUtterance(block.key, utterance.speaker, merged.text, now)
       } else {
-        current.text = merged.text
+        const lost = findLostTail(openBlock.base, merged.text)
+        const restored = restoreLostTails(
+          merged.text,
+          lost ? addLostTail(openBlock.lostTails, lost) : openBlock.lostTails
+        )
+        openBlock.shown = text
+        openBlock.base = merged.text
+        openBlock.lostTails = restored.tails
+        utterance.text = restored.text
       }
       changed = true
     }
 
-    for (const [key, utterance] of this.open) {
+    for (const [key, { utterance }] of this.open) {
       if (!seen.has(key)) {
         utterance.final = true
         this.open.delete(key)
@@ -64,7 +88,7 @@ export class CaptionTracker {
 
   finalizeAll(): boolean {
     if (this.open.size === 0) return false
-    for (const utterance of this.open.values()) utterance.final = true
+    for (const { utterance } of this.open.values()) utterance.final = true
     this.open.clear()
     return true
   }
@@ -83,6 +107,6 @@ export class CaptionTracker {
       final: false,
     }
     this.list.push(utterance)
-    this.open.set(key, utterance)
+    this.open.set(key, { utterance, shown: text, base: text, lostTails: [] })
   }
 }

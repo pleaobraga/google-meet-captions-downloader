@@ -1,34 +1,11 @@
+import { commonPrefixLength, toWords, type Word } from './words'
+
 export type MergeKind = 'replace' | 'extend' | 'split'
 export type MergeResult = { kind: MergeKind; text: string }
 
 const ANCHOR_SIZE = 3
 const MIN_WORDS_TO_SPLIT = 6
 const MIN_SIMILARITY = 0.3
-
-type Word = { raw: string; norm: string }
-
-function toWords(text: string): Word[] {
-  return text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((raw) => ({
-      raw,
-      norm: raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''),
-    }))
-    .filter((word) => word.norm.length > 0)
-}
-
-function commonPrefixLength(a: Word[], aStart: number, b: Word[]): number {
-  let n = 0
-  while (
-    aStart + n < a.length &&
-    n < b.length &&
-    a[aStart + n].norm === b[n].norm
-  ) {
-    n++
-  }
-  return n
-}
 
 function similarity(stored: Word[], incoming: Word[]): number {
   const known = new Set(stored.map((word) => word.norm))
